@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""Helper utility for the reading-memory skill.
+"""Helper utility for ReadEcho (读书虫 v1.1).
 
 Manages the plain-text ReadingVault: resolves the vault path, initializes
-directories, rebuilds _INDEX.md from books/*.md frontmatter, searches across
-books, and surfaces older books for memory recall.
+directories, rebuilds _INDEX.md from books/*.md frontmatter (with 0-10 rating),
+searches/filters across books, surfaces older books for recall, and renders
+minimalist Style A bookplate cards (zero-dependency SVG + optional Pillow PNG).
 """
 
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import os
 import random
@@ -31,6 +33,8 @@ STATUS_LABELS = {
     "finished": "已读完",
     "paused": "暂搁",
 }
+
+PASSING_RATING = 6.0
 
 
 def resolve_vault_path(explicit_vault: str | None = None) -> Path:
@@ -79,6 +83,36 @@ def _parse_list(val: str) -> list[str]:
     return [_strip_quotes(item) for item in re.split(r"[,，]", inner) if _strip_quotes(item)]
 
 
+def _parse_rating(val: str) -> float | None:
+    cleaned = _strip_quotes(val).strip()
+    if not cleaned or cleaned.lower() in ("null", "~", "none", "-"):
+        return None
+    m = re.match(r"^(\d+(?:\.\d+)?)\s*(?:/\s*10)?$", cleaned)
+    if not m:
+        return None
+    num = float(m.group(1))
+    if 0.0 <= num <= 10.0:
+        return round(num, 1)
+    return None
+
+
+def _format_rating(rating: float | None) -> str:
+    if rating is None:
+        return ""
+    if rating.is_integer():
+        return str(int(rating))
+    return f"{rating:.1f}"
+
+
+def _format_rating_cell(rating: float | None) -> str:
+    if rating is None:
+        return "-"
+    num = _format_rating(rating)
+    if rating < PASSING_RATING:
+        return f"{num}/10 (未及格)"
+    return f"{num}/10"
+
+
 def parse_book_file(md_path: Path) -> dict:
     """Parse YAML-style frontmatter and basic stats from a book Markdown file."""
     text = md_path.read_text(encoding="utf-8-sig")
@@ -90,12 +124,14 @@ def parse_book_file(md_path: Path) -> dict:
         "category": "other",
         "status": "reading",
         "progress": "",
+        "rating": None,
         "started_at": "",
         "finished_at": "",
         "last_updated": "",
         "themes": [],
         "aliases": [],
         "hook": "",
+        "card": "",
         "moments_count": 0,
     }
 
@@ -120,7 +156,9 @@ def parse_book_file(md_path: Path) -> dict:
             key, raw_val = stripped.split(":", 1)
             key = key.strip()
             val = raw_val.strip()
-            if val == "" and key in ("themes", "aliases"):
+            if key == "rating":
+                meta["rating"] = _parse_rating(val)
+            elif val == "" and key in ("themes", "aliases"):
                 meta[key] = []
                 current_list_key = key
             elif val in ("null", "~", ""):
@@ -130,7 +168,6 @@ def parse_book_file(md_path: Path) -> dict:
             else:
                 meta[key] = _strip_quotes(val)
 
-    # Count timestamped mid-book entries (### YYYY-MM-DD ...)
     meta["moments_count"] = len(re.findall(r"^###\s+\d{4}-\d{2}-\d{2}", body, re.MULTILINE))
     return meta
 
@@ -172,8 +209,8 @@ def build_index_markdown(books: list[dict]) -> str:
         return "\n".join(lines)
 
     lines.extend([
-        "| 书名 | 作者 | 状态 | 进度 | 感悟数 | 主题标签 | 一句话记忆钩子 | 档案 |",
-        "| :--- | :--- | :--- | :--- | :---: | :--- | :--- | :--- |",
+        "| 书名 | 作者 | 状态 | 进度 | 评分 | 感悟数 | 主题标签 | 一句话记忆钩子 | 档案 |",
+        "| :--- | :--- | :--- | :--- | :---: | :---: | :--- | :--- | :--- |",
     ])
     for b in books:
         title = _escape_cell(b.get("title", ""))
@@ -181,15 +218,247 @@ def build_index_markdown(books: list[dict]) -> str:
         status_code = b.get("status", "reading")
         status_str = STATUS_LABELS.get(status_code, status_code)
         progress = _escape_cell(b.get("progress", "")) or ("已读完" if status_code == "finished" else "-")
+        rating_cell = _format_rating_cell(b.get("rating"))
         moments = str(b.get("moments_count", 0))
         themes = ", ".join(b.get("themes", [])) or "-"
         hook = _escape_cell(b.get("hook", "")) or "-"
         rel_link = f"[{b['file']}](./books/{b['file']})"
         lines.append(
-            f"| 《{title}》 | {author} | {status_str} | {progress} | {moments} | {_escape_cell(themes)} | {hook} | {rel_link} |"
+            f"| 《{title}》 | {author} | {status_str} | {progress} | {rating_cell} | {moments} | {_escape_cell(themes)} | {hook} | {rel_link} |"
         )
     lines.append("")
     return "\n".join(lines)
+
+
+def _char_width(ch: str) -> int:
+    return 2 if ord(ch) > 127 else 1
+
+
+_BREAK_AFTER = set("，。；！？、,;.!?")
+_NO_START = set("，。；！？、,;.!?”》）】」』")
+
+
+def _wrap_cjk(text: str, max_units: int, max_lines: int) -> list[str]:
+    """Wrap mixed CJK/ASCII text cleanly, preferring natural punctuation breaks."""
+    cleaned = re.sub(r"\s+", " ", (text or "").strip())
+    if not cleaned:
+        return []
+    lines: list[str] = []
+    cur: list[str] = []
+    cur_w = 0
+    for ch in cleaned:
+        w = _char_width(ch)
+        if cur_w + w > max_units and cur:
+            if ch in _NO_START:
+                cur.append(ch)
+                lines.append("".join(cur).strip())
+                cur = []
+                cur_w = 0
+                continue
+            # Prefer breaking after the last natural punctuation if past 55% width
+            split_idx = -1
+            acc_w = 0
+            for idx, c in enumerate(cur):
+                acc_w += _char_width(c)
+                if c in _BREAK_AFTER and acc_w >= max_units * 0.55:
+                    split_idx = idx
+            if split_idx != -1:
+                lines.append("".join(cur[: split_idx + 1]).strip())
+                rem = cur[split_idx + 1 :] + [ch]
+                cur = rem
+                cur_w = sum(_char_width(c) for c in cur)
+            else:
+                lines.append("".join(cur).strip())
+                cur = [ch]
+                cur_w = w
+        else:
+            cur.append(ch)
+            cur_w += w
+    if cur:
+        lines.append("".join(cur).strip())
+
+    if len(lines) > max_lines:
+        lines = lines[:max_lines]
+        last = lines[-1]
+        if len(last) > 1:
+            lines[-1] = last[:-1].rstrip() + "…"
+    return lines
+
+
+def _render_card_svg(book: dict, quote: str | None = None) -> str:
+    """Render a minimalist Style A 3:4 SVG bookplate card (NO personal review)."""
+    title = book.get("title", "未命名书籍")
+    author = book.get("author", "")
+    date_raw = book.get("finished_at") or book.get("last_updated") or datetime.now().strftime("%Y-%m-%d")
+    date_str = date_raw.replace("-", ".")
+    body_text = (quote if quote is not None else book.get("hook", "")).strip()
+    tags = [f"#{t}" for t in (book.get("themes") or [])[:3]]
+    tags_str = "   ".join(tags)
+
+    rating = book.get("rating")
+    rating_str = f"{_format_rating(rating)} / 10" if rating is not None else ""
+    rating_color = "#8F4A43" if (rating is not None and rating < PASSING_RATING) else "#1E1D1B"
+
+    title_lines = _wrap_cjk(title, max_units=20, max_lines=2)
+    body_lines = _wrap_cjk(body_text, max_units=34, max_lines=4)
+
+    font_stack = "'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Source Han Sans SC', sans-serif"
+    serif_stack = "'Songti SC', 'Noto Serif SC', 'STSong', 'SimSun', Georgia, serif"
+
+    parts = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1200" viewBox="0 0 900 1200">',
+        '  <rect width="900" height="1200" fill="#FAF8F5"/>',
+        '  <rect x="48" y="48" width="804" height="1104" rx="14" fill="none" stroke="#E8E2D9" stroke-width="2"/>',
+        f'  <text x="108" y="132" font-family="{font_stack}" font-size="22" letter-spacing="5" fill="#9A9287">READECHO</text>',
+        f'  <text x="792" y="132" text-anchor="end" font-family="{font_stack}" font-size="22" letter-spacing="2" fill="#9A9287">{html.escape(date_str)}</text>',
+    ]
+
+    y = 330
+    for line in title_lines:
+        parts.append(
+            f'  <text x="108" y="{y}" font-family="{serif_stack}" font-size="56" font-weight="600" fill="#1E1D1B">{html.escape(line)}</text>'
+        )
+        y += 74
+
+    if author:
+        y += 8
+        parts.append(
+            f'  <text x="108" y="{y}" font-family="{font_stack}" font-size="28" fill="#6E685F">{html.escape(author)}</text>'
+        )
+        y += 52
+    else:
+        y += 24
+
+    parts.append(f'  <line x1="108" y1="{y}" x2="216" y2="{y}" stroke="#C4B69F" stroke-width="2.5"/>')
+
+    if body_lines:
+        by = y + 96
+        for line in body_lines:
+            parts.append(
+                f'  <text x="108" y="{by}" font-family="{font_stack}" font-size="31" fill="#3D3A36">{html.escape(line)}</text>'
+            )
+            by += 54
+
+    parts.append('  <line x1="108" y1="1012" x2="792" y2="1012" stroke="#ECE6DD" stroke-width="1.5"/>')
+    if tags_str:
+        parts.append(
+            f'  <text x="108" y="1078" font-family="{font_stack}" font-size="24" fill="#827B72">{html.escape(tags_str)}</text>'
+        )
+    if rating_str:
+        parts.append(
+            f'  <text x="792" y="1080" text-anchor="end" font-family="{font_stack}" font-size="34" font-weight="600" fill="{rating_color}">{html.escape(rating_str)}</text>'
+        )
+
+    parts.append("</svg>")
+    return "\n".join(parts) + "\n"
+
+
+def _find_cjk_font() -> str | None:
+    candidates = [
+        r"C:\Windows\Fonts\msyh.ttc",
+        r"C:\Windows\Fonts\simhei.ttf",
+        r"C:\Windows\Fonts\simsun.ttc",
+        r"C:\Windows\Fonts\Deng.ttf",
+        "/System/Library/Fonts/PingFang.ttc",
+        "/System/Library/Fonts/STHeiti Medium.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+    ]
+    for path in candidates:
+        if Path(path).is_file():
+            return path
+    return None
+
+
+def _render_card_png(book: dict, out_path: Path, quote: str | None = None) -> bool:
+    """Render a minimalist Style A 3:4 PNG bookplate card using optional Pillow."""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except ImportError:
+        return False
+
+    font_path = _find_cjk_font()
+
+    def load_font(size: int):
+        if font_path:
+            try:
+                return ImageFont.truetype(font_path, size=size)
+            except OSError:
+                pass
+        return ImageFont.load_default()
+
+    img = Image.new("RGB", (900, 1200), "#FAF8F5")
+    draw = ImageDraw.Draw(img)
+    draw.rounded_rectangle([(48, 48), (852, 1152)], radius=14, outline="#E8E2D9", width=2)
+
+    f_meta = load_font(22)
+    f_title = load_font(54)
+    f_author = load_font(28)
+    f_body = load_font(31)
+    f_tags = load_font(24)
+    f_rating = load_font(34)
+
+    title = book.get("title", "未命名书籍")
+    author = book.get("author", "")
+    date_raw = book.get("finished_at") or book.get("last_updated") or datetime.now().strftime("%Y-%m-%d")
+    date_str = date_raw.replace("-", ".")
+    body_text = (quote if quote is not None else book.get("hook", "")).strip()
+    tags_str = "   ".join([f"#{t}" for t in (book.get("themes") or [])[:3]])
+
+    rating = book.get("rating")
+    rating_str = f"{_format_rating(rating)} / 10" if rating is not None else ""
+    rating_color = "#8F4A43" if (rating is not None and rating < PASSING_RATING) else "#1E1D1B"
+
+    draw.text((108, 108), "READECHO", font=f_meta, fill="#9A9287")
+    date_bbox = draw.textbbox((0, 0), date_str, font=f_meta)
+    draw.text((792 - (date_bbox[2] - date_bbox[0]), 108), date_str, font=f_meta, fill="#9A9287")
+
+    y = 286
+    for line in _wrap_cjk(title, max_units=20, max_lines=2):
+        draw.text((108, y), line, font=f_title, fill="#1E1D1B")
+        y += 74
+
+    if author:
+        y += 10
+        draw.text((108, y), author, font=f_author, fill="#6E685F")
+        y += 56
+    else:
+        y += 28
+
+    draw.line([(108, y), (216, y)], fill="#C4B69F", width=3)
+
+    body_lines = _wrap_cjk(body_text, max_units=34, max_lines=4)
+    if body_lines:
+        by = y + 72
+        for line in body_lines:
+            draw.text((108, by), line, font=f_body, fill="#3D3A36")
+            by += 54
+
+    draw.line([(108, 1012), (792, 1012)], fill="#ECE6DD", width=2)
+    if tags_str:
+        draw.text((108, 1054), tags_str, font=f_tags, fill="#827B72")
+    if rating_str:
+        r_bbox = draw.textbbox((0, 0), rating_str, font=f_rating)
+        draw.text((792 - (r_bbox[2] - r_bbox[0]), 1048), rating_str, font=f_rating, fill=rating_color)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out_path, format="PNG")
+    return True
+
+
+def _find_book(books: list[dict], target: str) -> dict | None:
+    needle = target.strip().lower().removesuffix(".md")
+    for b in books:
+        stem = Path(b["file"]).stem.lower()
+        title = (b.get("title") or "").lower()
+        aliases = [a.lower() for a in (b.get("aliases") or [])]
+        if needle in (stem, title) or needle in aliases:
+            return b
+    for b in books:
+        if needle in (b.get("title") or "").lower() or needle in b["file"].lower():
+            return b
+    return None
 
 
 def cmd_path(args: argparse.Namespace) -> int:
@@ -200,8 +469,8 @@ def cmd_path(args: argparse.Namespace) -> int:
 
 def cmd_init(args: argparse.Namespace) -> int:
     vault = resolve_vault_path(args.vault)
-    books_dir = vault / "books"
-    books_dir.mkdir(parents=True, exist_ok=True)
+    (vault / "books").mkdir(parents=True, exist_ok=True)
+    (vault / "cards").mkdir(parents=True, exist_ok=True)
 
     index_file = vault / "_INDEX.md"
     if not index_file.exists():
@@ -211,9 +480,10 @@ def cmd_init(args: argparse.Namespace) -> int:
     if not readme_file.exists():
         readme_file.write_text(
             "# ReadingVault（个人阅读记忆文本库）\n\n"
-            "这是一个纯文本、跨助手通用的个人读书记忆仓库。\n\n"
-            "- `_INDEX.md`：全部书目的轻量索引，方便人眼浏览与 AI 快速检索。\n"
-            "- `books/*.md`：每本书独立的记忆档案，包含读中碎片时间线、读后 30 秒防忘速览与核心感悟。\n",
+            "这是一个纯文本、跨助手通用的个人读书记忆仓库（ReadEcho v1.1）。\n\n"
+            "- `_INDEX.md`：全部书目的轻量索引（含 0–10 评分、进度与记忆钩子）。\n"
+            "- `books/*.md`：每本书独立的记忆档案，包含读中碎片时间线、读后记忆骨架与核心感悟。\n"
+            "- `cards/`：按需生成的极简藏书票纪念卡（SVG / PNG，默认不含私人评语）。\n",
             encoding="utf-8",
         )
 
@@ -242,6 +512,12 @@ def cmd_search(args: argparse.Namespace) -> int:
     for b in books:
         if status_filter and b.get("status") != status_filter:
             continue
+        rating = b.get("rating")
+        if args.min_rating is not None and (rating is None or rating < args.min_rating):
+            continue
+        if args.max_rating is not None and (rating is None or rating > args.max_rating):
+            continue
+
         p = Path(b["path"])
         content = p.read_text(encoding="utf-8-sig")
         if not query:
@@ -260,8 +536,10 @@ def cmd_search(args: argparse.Namespace) -> int:
 
     for b, snippets in matches:
         status_str = STATUS_LABELS.get(b.get("status", ""), b.get("status", ""))
+        rating_cell = _format_rating_cell(b.get("rating"))
+        rating_badge = f" | 评分: {rating_cell}" if rating_cell != "-" else ""
         themes = ", ".join(b.get("themes", []))
-        print(f"《{b['title']}》 [{status_str}] ({b['file']})")
+        print(f"《{b['title']}》 [{status_str}{rating_badge}] ({b['file']})")
         if b.get("hook"):
             print(f"  记忆钩子: {b['hook']}")
         if themes:
@@ -276,6 +554,8 @@ def cmd_recall(args: argparse.Namespace) -> int:
     books = load_books(vault)
     if args.status != "all":
         books = [b for b in books if b.get("status") == args.status]
+    if args.min_rating is not None:
+        books = [b for b in books if b.get("rating") is not None and b["rating"] >= args.min_rating]
     if not books:
         print("No books eligible for recall yet.")
         return 0
@@ -286,8 +566,13 @@ def cmd_recall(args: argparse.Namespace) -> int:
         p = Path(b["path"])
         text = p.read_text(encoding="utf-8-sig")
         quotes = re.findall(r"-\s+\*\*当时感悟\*\*[:：]\s*(.+)", text)
+        rating_cell = _format_rating_cell(b.get("rating"))
         print(f"《{b['title']}》 ({b['file']})")
-        print(f"  状态: {STATUS_LABELS.get(b.get('status', ''), b.get('status', ''))} | 最后更新: {b.get('last_updated') or '未知'}")
+        print(
+            f"  状态: {STATUS_LABELS.get(b.get('status', ''), b.get('status', ''))}"
+            f" | 评分: {rating_cell}"
+            f" | 最后更新: {b.get('last_updated') or '未知'}"
+        )
         if b.get("hook"):
             print(f"  记忆钩子: {b['hook']}")
         if quotes:
@@ -295,8 +580,42 @@ def cmd_recall(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_card(args: argparse.Namespace) -> int:
+    vault = resolve_vault_path(args.vault)
+    books = load_books(vault)
+    book = _find_book(books, args.book)
+    if not book:
+        print(f"Book not found: {args.book}", file=sys.stderr)
+        return 1
+
+    stem = Path(book["file"]).stem
+    cards_dir = vault / "cards"
+    cards_dir.mkdir(parents=True, exist_ok=True)
+
+    fmt = args.format
+    if fmt == "png":
+        out_path = Path(args.out).resolve() if args.out else (cards_dir / f"{stem}.png")
+        if _render_card_png(book, out_path, quote=args.quote):
+            print(f"Generated PNG card: {out_path}")
+            return 0
+        print("Pillow is not installed; install with `pip install pillow` or use `--format svg`.", file=sys.stderr)
+        return 1
+
+    if fmt == "auto":
+        png_path = Path(args.out).resolve() if (args.out and args.out.lower().endswith(".png")) else (cards_dir / f"{stem}.png")
+        if _render_card_png(book, png_path, quote=args.quote):
+            print(f"Generated PNG card: {png_path}")
+            return 0
+
+    svg_path = Path(args.out).resolve() if (args.out and args.out.lower().endswith(".svg")) else (cards_dir / f"{stem}.svg")
+    svg_path.parent.mkdir(parents=True, exist_ok=True)
+    svg_path.write_text(_render_card_svg(book, quote=args.quote), encoding="utf-8")
+    print(f"Generated SVG card: {svg_path}")
+    return 0
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="ReadingVault plain-text helper")
+    parser = argparse.ArgumentParser(description="ReadEcho v1.1 plain-text ReadingVault helper")
     parser.add_argument("--vault", help="Explicit ReadingVault directory path")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -304,13 +623,22 @@ def main() -> int:
     sub.add_parser("init", help="Initialize ReadingVault structure")
     sub.add_parser("sync", help="Rebuild _INDEX.md from books/*.md")
 
-    p_search = sub.add_parser("search", help="Search books by keyword/theme")
+    p_search = sub.add_parser("search", help="Search books by keyword, status, or rating")
     p_search.add_argument("query", nargs="?", default="", help="Search keyword")
     p_search.add_argument("--status", choices=["reading", "finished", "paused"], help="Filter by status")
+    p_search.add_argument("--min-rating", type=float, help="Minimum rating (0-10)")
+    p_search.add_argument("--max-rating", type=float, help="Maximum rating (0-10)")
 
     p_recall = sub.add_parser("recall", help="Pick book(s) for memory recall")
     p_recall.add_argument("--status", default="finished", choices=["finished", "reading", "paused", "all"])
+    p_recall.add_argument("--min-rating", type=float, help="Minimum rating (0-10)")
     p_recall.add_argument("--count", type=int, default=1)
+
+    p_card = sub.add_parser("card", help="Generate minimalist Style A bookplate card (no personal review)")
+    p_card.add_argument("book", help="Book title, filename, or alias")
+    p_card.add_argument("--format", default="auto", choices=["auto", "svg", "png"])
+    p_card.add_argument("--quote", help="Optional book quote to display instead of hook")
+    p_card.add_argument("--out", help="Optional explicit output file path")
 
     args = parser.parse_args()
     handlers = {
@@ -319,6 +647,7 @@ def main() -> int:
         "sync": cmd_sync,
         "search": cmd_search,
         "recall": cmd_recall,
+        "card": cmd_card,
     }
     return handlers[args.command](args)
 

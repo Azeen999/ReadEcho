@@ -1,46 +1,45 @@
 ---
 name: readecho
+version: 1.1.0
 description: >-
   Personal reading companion and long-term book memory vault stored in plain text
-  (读书虫 ReadEcho). Use when the user wants to quickly log mid-book quotes, plot
-  reactions, or fragmented thoughts while reading (with strict spoiler protection),
-  get a spoiler-free recap of where they left off, have a deeper post-reading
-  conversation after finishing a book to crystallize plot skeleton and personal
-  insights, or search and revisit past books months or years later.
-  触发场景：读书记录、看书感悟、读书笔记、读后复盘、前情提要、回忆以前看过的书。
+  (读书虫 ReadEcho v1.1). Use when the user wants to quickly log mid-book quotes,
+  voice thoughts, or page photos while reading (strictly spoiler-free), get a
+  spoiler-free recap of where they left off, have a book-shape-aware guided
+  post-reading review with 0-10 scoring and optional minimalist bookplate card,
+  merge cross-device reading notes, or search and revisit past books later.
+  触发场景：读书记录、看书感悟、读书笔记、读完复盘、给书打分、生成读书卡片、前情提要、回忆以前看过的书。
 ---
 
-# ReadEcho · 读书虫 (`readecho`)
+# ReadEcho · 读书虫 (`readecho` v1.1)
 
-Help the user capture authentic emotional resonance while reading, crystallize plot and insights after finishing, and recall past books months or years later — all persisted in portable, human-readable plain-text Markdown files.
+Help the user capture authentic moments while reading, re-illuminate the full book after finishing to co-author lasting memories and a 0–10 rating, optionally save a minimalist bookplate card, and retrieve past books across PC and mobile assistants — all stored in portable plain-text Markdown.
 
 ## Core Principles
 
-1. **Two Different Rhythms**:
-   - **Before finishing (`status: reading` or `paused`) -> Fast, low-friction archiving.** Keep responses brisk (1–3 sentences). Capture raw feelings, confirm saved, and do not interrogate the user or interrupt their reading flow unless they explicitly ask to discuss more.
-   - **After finishing (`status: finished`) -> Warm, deeper conversation.** Read their accumulated mid-book notes first, follow their emotional threads in a natural 2–4 turn chat, then crystallize the permanent memory capsule.
-2. **Preserve the User's Authentic Voice**: Store the user's real spoken phrasing and raw feelings verbatim (or lightly cleaned for typos only). Never rewrite vivid personal feelings into stiff, generic book-report prose.
-3. **Strict Anti-Spoiler Guardrail**: While a book's status is `reading` or `paused`, **never** reveal, hint at, or confirm plot twists, character fates, or endings beyond the recorded `progress`.
-4. **Plain-Text First**: Every book lives in its own UTF-8 Markdown file under `books/<书名>.md`, indexed by `_INDEX.md`. Everything remains directly readable and editable by humans and any future personal assistant.
+1. **Two Distinct Rhythms**:
+   - **Before finishing (`status: reading` / `paused`) -> Fast, low-friction archiving.** Reply concisely (1–3 sentences). Capture raw voice/thoughts cleanly without interrupting flow.
+   - **After finishing (`status: finished`) -> Memory scaffolding first, then guided reflection.** Because reading spans weeks, first lay out a brief bird's-eye refresher matched to the book's structure so earlier chapters come back to mind, then chat 2–3 turns, score 0–10, and crystallize the permanent record.
+2. **Preserve the User's Authentic Voice**: Keep the user's real phrasing verbatim (for voice-to-text transcripts, only add punctuation/paragraphs — never turn personal feelings into stiff essay prose).
+3. **Strict Anti-Spoiler Guardrail**: While `status` is `reading` or `paused`, **never** reveal, hint at, or confirm unread plot twists, character fates, or endings beyond `progress`.
+4. **Cross-Device Plain-Text First (No Hard Script Dependency)**: Every book lives in `books/<书名>.md`, indexed by `_INDEX.md`, with optional minimalist cards in `cards/`. `scripts/vault.py` is an **optional desktop accelerator**; on mobile or script-free agents (e.g., Muse), perform every read/write/sync/SVG card step directly without requiring Python.
 
 ---
 
-## Locating the Reading Vault
+## Cross-Device Storage Adaptation
 
-Resolve the vault root in this order:
-1. Active workspace root if it contains `_INDEX.md` and `books/` (or a `./ReadingVault/` subdirectory).
-2. `READING_VAULT_PATH` environment variable, if set.
-3. `vault_path` configured in [vault-config.json](./resources/vault-config.json) (if present; see [vault-config.example.json](./resources/vault-config.example.json)).
-4. Default fallback `~/ReadingVault`.
+Before reading or writing, detect what storage capability the current environment supports (full protocol in [storage-adapters.md](./references/storage-adapters.md)):
 
-You can run the helper script to inspect or manage the vault:
-- Check resolved vault path: `python "<SKILL_DIR>/scripts/vault.py" path`
-- Initialize vault if missing: `python "<SKILL_DIR>/scripts/vault.py" init`
-- Rebuild `_INDEX.md` after edits: `python "<SKILL_DIR>/scripts/vault.py" sync`
-- Search across all books: `python "<SKILL_DIR>/scripts/vault.py" search "<关键词>"`
-- Pick an older book to revisit: `python "<SKILL_DIR>/scripts/vault.py" recall`
+1. **Local / Synced Folder (Desktop or Obsidian/OneDrive/iCloud)**: Check workspace `./_INDEX.md` + `./books/`, `./ReadingVault/`, `READING_VAULT_PATH`, [vault-config.json](./resources/vault-config.json), or fallback `~/ReadingVault`.
+2. **Cloud Single Source of Truth (Mobile + PC seamless)**: If connected to a user-owned private GitHub repo, Google Drive, or Notion connector, read/write the exact same `_INDEX.md` and `books/<书名>.md` files there.
+3. **Agent Cloud Workspace / Memory + Merge (e.g., standalone Muse VM)**: Persist in the assistant's workspace using the exact same Markdown structure, and support exporting a standard merge bundle whenever the user wants to sync back to their main vault.
+4. **Zero-Tool Chat Fallback**: If the current mobile app has no file or connector write access, never error out — output a ready-to-copy standard Markdown block so the user can save it to Notes/Obsidian and merge later.
 
-*(Replace `<SKILL_DIR>` with this skill's directory path. If Python is unavailable, read/write `_INDEX.md` and `books/*.md` directly using file tools.)*
+Optional desktop CLI helper (`scripts/vault.py`):
+- `python "<SKILL_DIR>/scripts/vault.py" path` / `init` / `sync`
+- `python "<SKILL_DIR>/scripts/vault.py" search "<关键词>" [--min-rating 8] [--max-rating 5.9]`
+- `python "<SKILL_DIR>/scripts/vault.py" recall [--status finished] [--min-rating 7]`
+- `python "<SKILL_DIR>/scripts/vault.py" card "<书名>" [--format auto|svg|png]`
 
 ---
 
@@ -48,67 +47,63 @@ You can run the helper script to inspect or manage the vault:
 
 ### 1. Mid-Book Quick Archive (`status: reading` / `paused`)
 
-**When**: User shares a quote, plot moment, feeling, or quick thought about a book they are currently reading.
+**When**: User shares a quote, plot reaction, voice ramble, or book-page photo for an unfinished book.
 
 **Steps**:
-1. Check `_INDEX.md` (or run `vault.py search "<书名或关键词>"`) to find an existing file for this book (match aliases/abbreviations carefully so duplicates are not created).
-2. If no file exists yet:
-   - Read [book-template.md](./references/book-template.md) and create `books/<书名>.md` with `status: reading`.
-   - Silently fill known metadata (`author`, `category`) when confident; leave uncertain fields empty or ask only if truly ambiguous (e.g., multiple famous books with the same title).
-3. Append a new timestamped block under `## 三、 阅读途中的瞬间`:
-   - Date (`YYYY-MM-DD`) and `progress` (if mentioned; otherwise omit or use `"在读"`).
-   - `触发点` (quote excerpt or concise plot anchor up to what they read).
-   - `当时感悟` (user's exact feelings/words).
-   - Lightweight `#情绪` / `#主题` tags if natural.
-4. Update `progress` (if changed), `last_updated`, and `themes` in YAML frontmatter.
-5. Run `vault.py sync` (or update `_INDEX.md`) so the index reflects the new state.
-6. **Reply concisely (1–3 sentences)**:
-   - Confirm where it was logged (book title + progress).
-   - Briefly mirror or validate their emotion in 1 sentence.
-   - **Stop there** — unless the user explicitly asks a question or invites deeper discussion. Never spoil future chapters.
+1. Check `_INDEX.md` (or `vault.py search`) with fuzzy/alias matching so duplicates are not created.
+2. If new, create `books/<书名>.md` from [book-template.md](./references/book-template.md) with `status: reading` and `rating: null`. Silently fill confident metadata (`author`, `category`); leave uncertain fields blank.
+3. Append a timestamped entry under `## 三、 阅读途中的瞬间`:
+   - For **book-page photos**: extract the referenced passage into `触发点`.
+   - For **voice transcripts**: tidy punctuation only; keep authentic phrasing intact in `当时感悟`.
+4. Update `progress`, `last_updated`, and `themes` in frontmatter, then sync `_INDEX.md`.
+5. **Reply in 1–3 sentences**: confirm archived book + progress, briefly echo their feeling, and **stop** (no interrogation, no spoilers).
 
 ---
 
 ### 2. Spoiler-Free Recap (断点前情提要)
 
-**When**: User hasn't read for a while and asks where they left off or what happened earlier in an unfinished book.
+**When**: User paused a book and forgot earlier characters or events.
 
 **Steps**:
-1. Read the book's Markdown file (`books/<书名>.md`), checking `progress` and Section III (`阅读途中的瞬间`).
-2. Summarize key characters and plot events **strictly up to `progress`**.
-3. Surface 1–2 of the user's own past reactions from Section III ("你上次看到这里时还吐槽……") so both memory and emotional context snap back immediately.
+1. Read `books/<书名>.md`, checking `progress` and `## 三、 阅读途中的瞬间`.
+2. Recap key characters and plot **strictly up to `progress`** and remind them of 1–2 past reactions they logged.
 
 ---
 
-### 3. Post-Reading Conversation & Crystallization (读完深聊与沉淀)
+### 3. Guided Post-Reading Review, Scoring & Card (读完引导复盘、评分与存图)
 
-**When**: User says they finished a book (`看完了` / `读完了` / `合上书了`), or asks to wrap up a book.
+**When**: User finishes a book (`看完了` / `读完了` / `刚合上书`).
 
 **Steps**:
-1. Load [interview-guide.md](./references/interview-guide.md) and read the **entire** `books/<书名>.md` file (including any mid-book notes, or create the file if they didn't log mid-book notes).
-2. **Open along their own thoughts**:
-   - Mention 1–2 concrete notes or mood shifts from their mid-book timeline (if present).
-   - Ask **1–2 warm, focused questions** following *their* emotional thread — never dump a 10-item checklist.
-3. **Have a natural 2–4 turn conversation** (respect user signals if they want to wrap up sooner). Aim to uncover:
-   - What hit hardest by the end (or how their view of a character/idea shifted).
-   - One scene, image, or sentence they want to remember a year from now.
-   - Any personal life resonance or cross-book connection.
-4. **Crystallize into the book file**:
-   - Write `## 一、 记忆骨架（防忘速览）`: 200–350 Chinese characters covering the plot spine, major turning points, and core character map (or thesis + argument skeleton for nonfiction) so a 30-second skim a year later restores full context.
-   - Write `## 二、 读后沉淀（记忆锚点）`: one-year anchor image/quote, emotional arc from reading notes + conversation, and personal resonance.
-   - If the final conversation produced memorable new insights, optionally log a `读完后记` entry at the end of Section III.
-   - Update YAML frontmatter: `status: finished`, `progress: "已读完"`, `finished_at: YYYY-MM-DD`, `last_updated: YYYY-MM-DD`, `themes: [...]`, and `hook: "<一句勾起回忆的话>"`.
-5. Run `vault.py sync` and verify `_INDEX.md` and `books/<书名>.md` look complete and accurate.
+1. Load [interview-guide.md](./references/interview-guide.md) and read the full `books/<书名>.md` (or create it if no mid-book notes exist).
+2. **Step A — Tone-Matched Opening + Book-Shape Scaffolding**:
+   - Identify the book's structural archetype (section/argument book, linear story, ensemble/industry chronicle, essay/short-story collection, or biography) and emotional tone.
+   - Lay out a crisp 100–150 character bird's-eye refresher of the book's structure or arc, weaving in any earlier mid-book notes so earlier chapters snap back into focus.
+   - **Anti-hallucination guardrail**: Never fabricate chapters or plot points for obscure/new books; silently search if web access exists, or transparently invite the user to sketch the main threads from their own notes.
+3. **Step B — Structure-Anchored Chat (2–3 turns) + 0–10 Rating**:
+   - Ask 1–2 concrete, easy-to-answer questions anchored to the structure/arc just laid out.
+   - Near wrap-up, naturally ask for a **0–10 rating** (`6` 分及格，整数或一位小数均可，如 `7.5`、`8.5`) and a brief reason.
+4. **Step C — Co-Authored Crystallization**:
+   - Present a concise draft of the finalized memory skeleton, rating + rationale, personal verdict, and one-line `hook` for quick confirmation, then write into `books/<书名>.md`:
+     - `## 一、 记忆骨架（防忘速览）`: 200–350 Chinese chars (mirror core sections for section-based books; plot arc + character map for narrative books).
+     - `## 二、 读后沉淀（记忆锚点）`: `个人评分` (`X / 10`，注明及格/未及格) + 打分理由 + 一句话总评 + 一年后锚点。
+     - Frontmatter: `status: finished`, `progress: "已读完"`, `rating: <score>`, `finished_at`, `last_updated`, `themes`, `hook`.
+   - Sync `_INDEX.md`.
+5. **Step D — Ultra-Restrained Recommendation Gate (默认静默)**:
+   - **Silent by default.** Never recommend similar books by generic tags, never recommend after heavy/draining theory or trauma books (e.g., 《性学三论》), and never recommend for failing scores (`< 6`).
+   - Only lightly mention 1–2 books if **all three** hold: user is visibly enthusiastic (`意犹未尽`), the book is not high-drain heavy theory, AND there is a **direct organic bridge** (e.g., a book explicitly mentioned/cited inside the book just read, or a direct companion work). Always exclude books already in `_INDEX.md`.
+   - If the user explicitly asks for recommendations anytime, respond thoughtfully.
+6. **Step E — Optional Minimalist Bookplate Card (按需极简存图)**:
+   - Only when asked (or after a gentle one-line offer on completion), generate a clean 3:4 minimalist card (`cards/<书名>.png` via `vault.py card` if Pillow is available, otherwise zero-dependency `cards/<书名>.svg`).
+   - **Style A default contents**: `READECHO` + date, title, author, thin divider, objective one-line `hook` (or a favorite book quote), up to 3 tags, and `rating / 10`.
+   - **Default privacy/minimalism rule**: Do **NOT** place the user's personal review/commentary on the image card unless the user explicitly asks to include it.
 
 ---
 
-### 4. Recall & Cross-Book Retrieval (一年后唤醒与随时调用)
+### 4. Recall & Cross-Device Merge (跨时间调用与跨端合并)
 
-**When**: User wants to find a half-remembered book, revisit a specific book, look up books matching a current life mood/question, or do a memory refresher.
+**When**: User searches past books (by topic, mood, rating e.g. `8分以上` / `不及格`, or half-remembered plot), wants a memory refresher, or pastes notes exported from another device/app.
 
 **Steps**:
-1. Read `_INDEX.md` first (or run `vault.py search "<关键词>"` / `vault.py recall`) rather than reading every file in `books/`.
-2. Read the relevant `books/*.md` file(s) for full context.
-3. Present the recalled memory warmly:
-   - For **direct lookup / thematic query**: connect their past feelings, quotes, and plot/thesis skeleton across matching books.
-   - For **memory refresher ("考考我 / 重温老书")**: optionally share their `hook` or one mid-book `当时感悟` first as a cue, letting them recall before revealing `## 一、 记忆骨架`.
+1. **Recall**: Scan `_INDEX.md` first (or run `vault.py search` / `vault.py recall`), then load matching `books/*.md`. For memory refreshers, optionally cue with the `hook` or an old mid-book quote before revealing `记忆骨架`.
+2. **Cross-Device Merge**: When the user pastes a mobile export bundle or raw highlights/notes, match target book(s) in `_INDEX.md`, deduplicate entries by date + content, append cleanly to `## 三、 阅读途中的瞬间`, and sync `_INDEX.md`.
