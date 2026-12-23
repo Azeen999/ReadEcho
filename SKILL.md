@@ -93,10 +93,9 @@ Optional desktop CLI helper (`scripts/vault.py`):
    - **Silent by default.** Never recommend similar books by generic tags, never recommend after heavy/draining theory or trauma books (e.g., 《性学三论》), and never recommend for failing scores (`< 6`).
    - Only lightly mention 1–2 books if **all three** hold: user is visibly enthusiastic (`意犹未尽`), the book is not high-drain heavy theory, AND there is a **direct organic bridge** (e.g., a book explicitly mentioned/cited inside the book just read, or a direct companion work). Always exclude books already in `_INDEX.md`.
    - If the user explicitly asks for recommendations anytime, respond thoughtfully.
-6. **Step E — Optional Minimalist Bookplate Card (按需极简存图)**:
-   - Only when asked (or after a gentle one-line offer on completion), generate a clean 3:4 minimalist card (`cards/<书名>.png` via `vault.py card` if Pillow is available, otherwise zero-dependency `cards/<书名>.svg`).
-   - **Style A default contents**: `READECHO` + date, title, author, thin divider, objective one-line `hook` (or a favorite book quote), up to 3 tags, and `rating / 10`.
-   - **Default privacy/minimalism rule**: Do **NOT** place the user's personal review/commentary on the image card unless the user explicitly asks to include it.
+6. **Step E — Optional Compact Share Card (按需极简分享卡)**:
+   - Only when asked (or after a gentle one-line offer on completion), generate a **compact, score-first share card** (`cards/<书名>.png` via `vault.py card` if Pillow is available, otherwise zero-dependency `cards/<书名>.svg`) with tight dynamic height (no huge empty whitespace).
+   - **Layout priority (share-first)**: top `READECHO` + date, centered title & author, **giant centered 0–10 rating as visual centerpiece**, thin divider, short remark (`verdict`, or `hook` if unreviewed) below, and up to 3 tags at the bottom.
 
 ---
 
