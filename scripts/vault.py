@@ -288,8 +288,21 @@ def _wrap_cjk(text: str, max_units: int, max_lines: int) -> list[str]:
 
 def _get_card_comment(book: dict, explicit_comment: str | None = None) -> str:
     if explicit_comment is not None:
-        return explicit_comment.strip()
-    return (book.get("verdict") or book.get("hook") or "").strip()
+        raw = explicit_comment.strip()
+    else:
+        raw = (book.get("verdict") or book.get("hook") or "").strip()
+    if not raw:
+        return ""
+    if (raw[0] in '“"「『' and raw[-1] in '”"」』'):
+        return raw
+    return f"“{raw}”"
+
+
+def _estimate_line_px(text: str, font_size: int, letter_spacing: float = 0.0) -> float:
+    if not text:
+        return 0.0
+    width = sum(font_size if ord(ch) > 127 else font_size * 0.56 for ch in text)
+    return width + max(len(text) - 1, 0) * letter_spacing
 
 
 def _title_typography(title: str) -> tuple[int, float, int, int]:
@@ -366,8 +379,12 @@ def _render_card_svg(book: dict, comment: str | None = None) -> str:
         )
 
     if author_y is not None:
+        author_label = f"——{author}"
+        title_max_px = max((_estimate_line_px(ln, title_size, title_ls) for ln in title_lines), default=0.0)
+        author_px = _estimate_line_px(author_label, 19, 0.0)
+        author_right_x = int(min(max(left_x + title_max_px, left_x + author_px), 425))
         parts.append(
-            f'  <text x="{left_x}" y="{author_y}" font-family="{font_stack}" font-size="19" fill="#7A736A">{html.escape(author)}</text>'
+            f'  <text x="{author_right_x}" y="{author_y}" text-anchor="end" font-family="{font_stack}" font-size="19" fill="#7A736A">{html.escape(author_label)}</text>'
         )
 
     if rating_num:
@@ -489,7 +506,16 @@ def _render_card_png(book: dict, out_path: Path, comment: str | None = None) -> 
         draw_tracked(left_x, title_start_y + idx * title_line_h, line, f_title, "#1E1D1B", title_ls)
 
     if author_y is not None:
-        draw.text((left_x, author_y), author, font=f_author, fill="#7A736A")
+        author_label = f"——{author}"
+        title_max_px = 0.0
+        for ln in title_lines:
+            lw = sum((draw.textbbox((0, 0), ch, font=f_title)[2] - draw.textbbox((0, 0), ch, font=f_title)[0]) for ch in ln)
+            lw += max(len(ln) - 1, 0) * title_ls
+            title_max_px = max(title_max_px, lw)
+        a_bbox = draw.textbbox((0, 0), author_label, font=f_author)
+        aw = a_bbox[2] - a_bbox[0]
+        author_right_x = int(min(max(left_x + title_max_px, left_x + aw), 425))
+        draw.text((author_right_x - aw, author_y), author_label, font=f_author, fill="#7A736A")
 
     if rating_num:
         den_text = "/ 10"
