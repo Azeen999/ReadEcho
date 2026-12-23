@@ -293,7 +293,7 @@ def _get_card_comment(book: dict, explicit_comment: str | None = None) -> str:
 
 
 def _render_card_svg(book: dict, comment: str | None = None) -> str:
-    """Render a compact share-first SVG card: huge centered score, comment & tags below."""
+    """Render an ultra-compact editorial SVG card: left title/author, right big score, left comment/tags."""
     title = book.get("title", "未命名书籍")
     author = book.get("author", "")
     date_raw = book.get("finished_at") or book.get("last_updated") or datetime.now().strftime("%Y-%m-%d")
@@ -306,88 +306,88 @@ def _render_card_svg(book: dict, comment: str | None = None) -> str:
     rating_num = _format_rating(rating) if rating is not None else ""
     rating_color = "#9B4A42" if (rating is not None and rating < PASSING_RATING) else "#1E1D1B"
 
-    title_lines = _wrap_cjk(title, max_units=22, max_lines=2)
-    body_lines = _wrap_cjk(body_text, max_units=34, max_lines=3)
+    title_lines = _wrap_cjk(title, max_units=20, max_lines=2)
+    body_lines = _wrap_cjk(body_text, max_units=50, max_lines=3)
 
-    width = 720
-    cx = width // 2
+    width = 680
+    left_x = 48
+    right_x = width - 48
     font_stack = "'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Source Han Sans SC', sans-serif"
     serif_stack = "'Songti SC', 'Noto Serif SC', 'STSong', 'SimSun', Georgia, serif"
 
-    # Compute compact dynamic vertical coordinates (no wasted whitespace)
-    title_start_y = 148
-    title_line_h = 54
+    # Left hero block (title + author)
+    title_start_y = 116
+    title_line_h = 46
     after_title_y = title_start_y + (len(title_lines) - 1) * title_line_h
-
     if author:
-        author_y = after_title_y + 44
-        score_y = author_y + 140
+        author_y = after_title_y + 34
+        hero_bottom_y = author_y
     else:
         author_y = None
-        score_y = after_title_y + 136
+        hero_bottom_y = after_title_y + 18
 
-    div_y = score_y + 44
-    body_start_y = div_y + 52
-    body_line_h = 40
+    # Right hero score optically aligned with title + author block
+    score_y = max(hero_bottom_y + 2, 150)
+    div_y = max(hero_bottom_y, score_y) + 28
+
+    body_start_y = div_y + 38
+    body_line_h = 34
     if body_lines:
         after_body_y = body_start_y + (len(body_lines) - 1) * body_line_h
     else:
-        after_body_y = div_y + 12
+        after_body_y = div_y + 4
 
     if tags_str:
-        sep_y = after_body_y + 42
-        tags_y = sep_y + 46
-        height = tags_y + 66
+        tags_y = after_body_y + (36 if body_lines else 34)
+        height = tags_y + 54
     else:
-        sep_y = None
         tags_y = None
-        height = after_body_y + 68
+        height = after_body_y + 52
 
     parts = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">',
         f'  <rect width="{width}" height="{height}" fill="#FAF8F5"/>',
-        f'  <rect x="28" y="28" width="{width - 56}" height="{height - 56}" rx="16" fill="none" stroke="#E8E2D9" stroke-width="2"/>',
-        f'  <text x="68" y="76" font-family="{font_stack}" font-size="18" letter-spacing="4" fill="#9A9287">READECHO</text>',
-        f'  <text x="{width - 68}" y="76" text-anchor="end" font-family="{font_stack}" font-size="18" letter-spacing="1.5" fill="#9A9287">{html.escape(date_str)}</text>',
+        f'  <rect x="20" y="20" width="{width - 40}" height="{height - 40}" rx="14" fill="none" stroke="#E8E2D9" stroke-width="1.8"/>',
+        f'  <text x="{left_x}" y="54" font-family="{font_stack}" font-size="15" letter-spacing="3" fill="#9A9287">READECHO</text>',
+        f'  <text x="{right_x}" y="54" text-anchor="end" font-family="{font_stack}" font-size="15" letter-spacing="1" fill="#9A9287">{html.escape(date_str)}</text>',
     ]
 
     for idx, line in enumerate(title_lines):
         ty = title_start_y + idx * title_line_h
         parts.append(
-            f'  <text x="{cx}" y="{ty}" text-anchor="middle" font-family="{serif_stack}" font-size="40" font-weight="600" fill="#1E1D1B">{html.escape(line)}</text>'
+            f'  <text x="{left_x}" y="{ty}" font-family="{serif_stack}" font-size="36" font-weight="600" fill="#1E1D1B">{html.escape(line)}</text>'
         )
 
     if author_y is not None:
         parts.append(
-            f'  <text x="{cx}" y="{author_y}" text-anchor="middle" font-family="{font_stack}" font-size="22" fill="#6E685F">{html.escape(author)}</text>'
+            f'  <text x="{left_x}" y="{author_y}" font-family="{font_stack}" font-size="20" fill="#6E685F">{html.escape(author)}</text>'
         )
 
     if rating_num:
         parts.append(
-            f'  <text x="{cx}" y="{score_y}" text-anchor="middle" font-family="{font_stack}">'
-            f'<tspan font-size="136" font-weight="700" fill="{rating_color}">{html.escape(rating_num)}</tspan>'
-            f'<tspan font-size="36" font-weight="400" fill="#9A9287" dx="8">/ 10</tspan>'
+            f'  <text x="{right_x}" y="{score_y}" text-anchor="end" font-family="{font_stack}">'
+            f'<tspan font-size="92" font-weight="700" fill="{rating_color}">{html.escape(rating_num)}</tspan>'
+            f'<tspan font-size="26" font-weight="400" fill="#9A9287" dx="6">/ 10</tspan>'
             f"</text>"
         )
     else:
         status_label = STATUS_LABELS.get(book.get("status", "reading"), "在读")
         parts.append(
-            f'  <text x="{cx}" y="{score_y - 24}" text-anchor="middle" font-family="{serif_stack}" font-size="54" font-weight="600" fill="#6E685F">{html.escape(status_label)}</text>'
+            f'  <text x="{right_x}" y="{score_y - 12}" text-anchor="end" font-family="{serif_stack}" font-size="40" font-weight="600" fill="#6E685F">{html.escape(status_label)}</text>'
         )
 
-    parts.append(f'  <line x1="{cx - 44}" y1="{div_y}" x2="{cx + 44}" y2="{div_y}" stroke="#C9BFA9" stroke-width="2.5"/>')
+    parts.append(f'  <line x1="{left_x}" y1="{div_y}" x2="{right_x}" y2="{div_y}" stroke="#EAE4DB" stroke-width="1.5"/>')
 
     for idx, line in enumerate(body_lines):
         by = body_start_y + idx * body_line_h
         parts.append(
-            f'  <text x="{cx}" y="{by}" text-anchor="middle" font-family="{font_stack}" font-size="25" fill="#3D3A36">{html.escape(line)}</text>'
+            f'  <text x="{left_x}" y="{by}" font-family="{font_stack}" font-size="22" fill="#3D3A36">{html.escape(line)}</text>'
         )
 
-    if sep_y is not None and tags_y is not None:
-        parts.append(f'  <line x1="68" y1="{sep_y}" x2="{width - 68}" y2="{sep_y}" stroke="#ECE6DD" stroke-width="1.5"/>')
+    if tags_y is not None:
         parts.append(
-            f'  <text x="{cx}" y="{tags_y}" text-anchor="middle" font-family="{font_stack}" font-size="20" fill="#827B72">{html.escape(tags_str)}</text>'
+            f'  <text x="{left_x}" y="{tags_y}" font-family="{font_stack}" font-size="18" fill="#8A8379">{html.escape(tags_str)}</text>'
         )
 
     parts.append("</svg>")
@@ -412,7 +412,7 @@ def _find_cjk_font() -> str | None:
 
 
 def _render_card_png(book: dict, out_path: Path, comment: str | None = None) -> bool:
-    """Render a compact share-first PNG card using optional Pillow."""
+    """Render an ultra-compact editorial PNG card using optional Pillow."""
     try:
         from PIL import Image, ImageDraw, ImageFont
     except ImportError:
@@ -439,73 +439,69 @@ def _render_card_png(book: dict, out_path: Path, comment: str | None = None) -> 
     rating_num = _format_rating(rating) if rating is not None else ""
     rating_color = "#9B4A42" if (rating is not None and rating < PASSING_RATING) else "#1E1D1B"
 
-    title_lines = _wrap_cjk(title, max_units=22, max_lines=2)
-    body_lines = _wrap_cjk(body_text, max_units=34, max_lines=3)
+    title_lines = _wrap_cjk(title, max_units=20, max_lines=2)
+    body_lines = _wrap_cjk(body_text, max_units=50, max_lines=3)
 
-    width = 720
-    cx = width // 2
-    title_start_y = 114
-    title_line_h = 54
+    width = 680
+    left_x = 48
+    right_x = width - 48
+    title_start_y = 84
+    title_line_h = 46
     after_title_y = title_start_y + len(title_lines) * title_line_h
-    author_y = after_title_y + 4 if author else None
-    score_top_y = (author_y + 48) if author_y is not None else (after_title_y + 32)
-    div_y = score_top_y + 160
-    body_start_y = div_y + 30
-    body_line_h = 40
-    after_body_y = (body_start_y + len(body_lines) * body_line_h) if body_lines else (div_y + 16)
-    sep_y = (after_body_y + 24) if tags_str else None
-    tags_y = (sep_y + 26) if sep_y is not None else None
-    height = (tags_y + 74) if tags_y is not None else (after_body_y + 56)
+    author_y = after_title_y + 2 if author else None
+    hero_bottom_y = (author_y + 30) if author_y is not None else (after_title_y + 18)
+    div_y = max(hero_bottom_y, 174) + 18
+    body_start_y = div_y + 20
+    body_line_h = 34
+    after_body_y = (body_start_y + len(body_lines) * body_line_h) if body_lines else (div_y + 12)
+    tags_y = (after_body_y + 12) if tags_str else None
+    height = (tags_y + 62) if tags_y is not None else (after_body_y + 44)
 
     img = Image.new("RGB", (width, height), "#FAF8F5")
     draw = ImageDraw.Draw(img)
-    draw.rounded_rectangle([(28, 28), (width - 28, height - 28)], radius=16, outline="#E8E2D9", width=2)
+    draw.rounded_rectangle([(20, 20), (width - 20, height - 20)], radius=14, outline="#E8E2D9", width=2)
 
-    f_meta = load_font(18)
-    f_title = load_font(40)
-    f_author = load_font(22)
-    f_score_num = load_font(132)
-    f_score_den = load_font(36)
-    f_body = load_font(25)
-    f_tags = load_font(20)
+    f_meta = load_font(15)
+    f_title = load_font(36)
+    f_author = load_font(20)
+    f_score_num = load_font(88)
+    f_score_den = load_font(26)
+    f_body = load_font(22)
+    f_tags = load_font(18)
 
-    def draw_centered(y_pos: int, text: str, font, fill: str):
-        bbox = draw.textbbox((0, 0), text, font=font)
-        tw = bbox[2] - bbox[0]
-        draw.text((cx - tw // 2, y_pos), text, font=font, fill=fill)
-
-    draw.text((68, 58), "READECHO", font=f_meta, fill="#9A9287")
+    draw.text((left_x, 38), "READECHO", font=f_meta, fill="#9A9287")
     d_bbox = draw.textbbox((0, 0), date_str, font=f_meta)
-    draw.text((width - 68 - (d_bbox[2] - d_bbox[0]), 58), date_str, font=f_meta, fill="#9A9287")
+    draw.text((right_x - (d_bbox[2] - d_bbox[0]), 38), date_str, font=f_meta, fill="#9A9287")
 
     for idx, line in enumerate(title_lines):
-        draw_centered(title_start_y + idx * title_line_h, line, f_title, "#1E1D1B")
+        draw.text((left_x, title_start_y + idx * title_line_h), line, font=f_title, fill="#1E1D1B")
 
     if author_y is not None:
-        draw_centered(author_y, author, f_author, "#6E685F")
+        draw.text((left_x, author_y), author, font=f_author, fill="#6E685F")
 
     if rating_num:
-        n_bbox = draw.textbbox((0, 0), rating_num, font=f_score_num)
         den_text = "/ 10"
+        n_bbox = draw.textbbox((0, 0), rating_num, font=f_score_num)
         den_bbox = draw.textbbox((0, 0), den_text, font=f_score_den)
         nw, nh = n_bbox[2] - n_bbox[0], n_bbox[3] - n_bbox[1]
         dw, dh = den_bbox[2] - den_bbox[0], den_bbox[3] - den_bbox[1]
-        gap = 12
-        start_x = cx - (nw + gap + dw) // 2
-        draw.text((start_x, score_top_y), rating_num, font=f_score_num, fill=rating_color)
-        draw.text((start_x + nw + gap, score_top_y + nh - dh + 6), den_text, font=f_score_den, fill="#9A9287")
+        gap = 8
+        score_top_y = max(72, div_y - 20 - nh)
+        draw.text((right_x - dw, score_top_y + nh - dh + 4), den_text, font=f_score_den, fill="#9A9287")
+        draw.text((right_x - dw - gap - nw, score_top_y), rating_num, font=f_score_num, fill=rating_color)
     else:
         status_label = STATUS_LABELS.get(book.get("status", "reading"), "在读")
-        draw_centered(score_top_y + 44, status_label, load_font(52), "#6E685F")
+        f_st = load_font(38)
+        st_bbox = draw.textbbox((0, 0), status_label, font=f_st)
+        draw.text((right_x - (st_bbox[2] - st_bbox[0]), 98), status_label, font=f_st, fill="#6E685F")
 
-    draw.line([(cx - 44, div_y), (cx + 44, div_y)], fill="#C9BFA9", width=3)
+    draw.line([(left_x, div_y), (right_x, div_y)], fill="#EAE4DB", width=2)
 
     for idx, line in enumerate(body_lines):
-        draw_centered(body_start_y + idx * body_line_h, line, f_body, "#3D3A36")
+        draw.text((left_x, body_start_y + idx * body_line_h), line, font=f_body, fill="#3D3A36")
 
-    if sep_y is not None and tags_y is not None:
-        draw.line([(68, sep_y), (width - 68, sep_y)], fill="#ECE6DD", width=2)
-        draw_centered(tags_y, tags_str, f_tags, "#827B72")
+    if tags_y is not None:
+        draw.text((left_x, tags_y), tags_str, font=f_tags, fill="#8A8379")
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     img.save(out_path, format="PNG")

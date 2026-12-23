@@ -95,7 +95,7 @@ Optional desktop CLI helper (`scripts/vault.py`):
    - If the user explicitly asks for recommendations anytime, respond thoughtfully.
 6. **Step E — Optional Compact Share Card (按需极简分享卡)**:
    - Only when asked (or after a gentle one-line offer on completion), generate a **compact, score-first share card** (`cards/<书名>.png` via `vault.py card` if Pillow is available, otherwise zero-dependency `cards/<书名>.svg`) with tight dynamic height (no huge empty whitespace).
-   - **Layout priority (share-first)**: top `READECHO` + date, centered title & author, **giant centered 0–10 rating as visual centerpiece**, thin divider, short remark (`verdict`, or `hook` if unreviewed) below, and up to 3 tags at the bottom.
+   - **Layout priority (ultra-compact share card)**: top `READECHO` + date; main row with **left-aligned title & author** paired against a **large right-aligned 0–10 rating**; subtle divider; **left-aligned short remark (`verdict`, or `hook` fallback) and tags** tightly stacked below.
 
 ---
 
